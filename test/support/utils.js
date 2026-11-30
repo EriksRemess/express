@@ -20,7 +20,6 @@ export {shouldHaveHeader};
 export {shouldNotHaveBody};
 export {shouldNotHaveHeader};
 export {rawRequest};
-export {shouldSkipQuery};
 
 // Streaming writes start the client before Supertest's end() can wait for listen.
 export async function createListeningServer(t, app) {
@@ -142,23 +141,10 @@ function rawRequest(app, options, callback) {
   }
 }
 
-function getMajorVersion(versionString) {
-  return versionString.split(".")[0];
-}
-
-function shouldSkipQuery(versionString) {
-  // Skipping HTTP QUERY tests below Node 22, QUERY wasn't fully supported by Node until 22
-  // we could update this implementation to run on supported versions of 21 once they exist
-  // upstream tracking https://github.com/nodejs/node/issues/51562
-  // express tracking issue: https://github.com/expressjs/express/issues/5615
-  return Number(getMajorVersion(versionString)) < 22;
-}
-
 export default {
   rawRequest,
   shouldHaveBody,
   shouldHaveHeader,
   shouldNotHaveBody,
-  shouldNotHaveHeader,
-  shouldSkipQuery
+  shouldNotHaveHeader
 };

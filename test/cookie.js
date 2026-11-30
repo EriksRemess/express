@@ -2,6 +2,7 @@
 
 import {describe, it} from "node:test";
 import assert from "node:assert";
+import { runInNewContext } from "node:vm";
 import {
   JSONCookies,
   parse,
@@ -91,6 +92,18 @@ describe("cookie utils", () => {
   });
 
   describe(".serialize()", () => {
+    it("should accept a wrapped expiry date", () => {
+      const expires = new Proxy(new Date(0), {
+        get(target, key) { return target[key].bind(target); },
+      });
+      assert.strictEqual(serialize("visit", "1", { expires }), "visit=1; Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+    });
+
+    it("should accept numeric names and expiry dates from another realm", () => {
+      const expires = runInNewContext("new Date(0)");
+      assert.strictEqual(serialize({ name: 123, value: "x", expires }), "123=x; Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+    });
+
     it("should preserve falsy values when called with a cookie object", () => {
       assert.strictEqual(
         serialize({ name: "count", value: 0 }),

@@ -11,16 +11,16 @@ export default class User {
 }
 
 User.all = fn => {
-  // process.nextTick makes sure this function API
+  // queueMicrotask makes sure this function API
   // behaves in an asynchronous manner, like if it
   // was a real DB query to read all users.
-  process.nextTick(() => {
+  queueMicrotask(() => {
     fn(null, users);
   });
 };
 
 User.count = fn => {
-  process.nextTick(() => {
+  queueMicrotask(() => {
     fn(null, users.length);
   });
 };

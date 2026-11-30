@@ -38,10 +38,10 @@ app.get('/', () => {
 
 app.get('/next', (req, res, next) => {
   // We can also pass exceptions to next()
-  // The reason for process.nextTick() is to show that
+  // The reason for queueMicrotask() is to show that
   // next() can be called inside an async operation,
   // in real life it can be a DB read or HTTP request.
-  process.nextTick(() => {
+  queueMicrotask(() => {
     next(new Error('oh no!'));
   });
 });

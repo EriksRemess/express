@@ -772,7 +772,7 @@ describe("Router", () => {
         const router = new Router();
 
         router.param("user", (req, res, next, val) => {
-          process.nextTick(() => {
+          queueMicrotask(() => {
             req.user = val;
             next();
           });

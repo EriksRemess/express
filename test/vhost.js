@@ -1,13 +1,14 @@
 "use strict";
 
 import { describe, it } from "node:test";
+import { runInNewContext } from "node:vm";
 import express from "#express";
 import request from "supertest";
 import vhost from "#lib/utils/vhost";
 
 describe("vhost()", () => {
   for (const hostname of [
-    /example\.com|admin\.local/,
+    runInNewContext(String.raw`/example\.com|admin\.local/`),
     /^example\.com|admin\.local/,
     /example\.com|admin\.local$/,
     /^example\.com|admin\.local$/,

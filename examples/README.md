@@ -5,7 +5,7 @@ These small applications are maintained as fixtures for the
 integration behavior, together with their views and assets.
 
 Run the acceptance tests from the repository root after `npm install`, using
-Node.js 26 or newer:
+Node.js 26.13.1 or newer:
 
 ```sh
 node --import ./test/support/env.js --test --test-concurrency=1 test/acceptance/*.js

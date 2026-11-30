@@ -123,62 +123,54 @@ describe("res", () => {
 
     it("should not follow symlinks outside the configured views root", async () => {
       const app = createApp();
-      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-view-"));
-      const views = path.join(tempRoot, "views");
+      using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-view-"));
+      const views = path.join(temp.path, "views");
 
-      try {
-        fs.mkdirSync(views);
-        fs.symlinkSync(path.join(import.meta.dirname, "fixtures"), path.join(views, "escape"));
-        app.set("views", views);
+      fs.mkdirSync(views);
+      fs.symlinkSync(path.join(import.meta.dirname, "fixtures"), path.join(views, "escape"));
+      app.set("views", views);
 
-        app.use((req, res) => {
-          res.render("escape/name.tmpl");
-        });
+      app.use((req, res) => {
+        res.render("escape/name.tmpl");
+      });
 
-        await request(app)
-          .get("/")
-          .expect(500, /Failed to lookup view/);
-      } finally {
-        fs.rmSync(tempRoot, { recursive: true, force: true });
-      }
+      await request(app)
+        .get("/")
+        .expect(500, /Failed to lookup view/);
     });
 
     it("should render the validated target when a view symlink changes before the engine reads it", async () => {
       const app = createApp();
-      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-view-"));
-      const views = path.join(tempRoot, "views");
-      const outside = path.join(tempRoot, "outside");
+      using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-view-"));
+      const views = path.join(temp.path, "views");
+      const outside = path.join(temp.path, "outside");
       let swapped = false;
 
-      try {
-        fs.mkdirSync(views);
-        fs.mkdirSync(outside);
-        fs.writeFileSync(path.join(views, "safe.tmpl"), "<p>SAFE</p>");
-        fs.writeFileSync(path.join(outside, "evil.tmpl"), "<p>PWN!</p>");
-        fs.symlinkSync(path.join(views, "safe.tmpl"), path.join(views, "swap.tmpl"));
+      fs.mkdirSync(views);
+      fs.mkdirSync(outside);
+      fs.writeFileSync(path.join(views, "safe.tmpl"), "<p>SAFE</p>");
+      fs.writeFileSync(path.join(outside, "evil.tmpl"), "<p>PWN!</p>");
+      fs.symlinkSync(path.join(views, "safe.tmpl"), path.join(views, "swap.tmpl"));
 
-        app.set("views", views);
-        app.engine("tmpl", (fileName, options, callback) => {
-          if (!swapped) {
-            swapped = true;
-            fs.rmSync(path.join(views, "swap.tmpl"));
-            fs.symlinkSync(path.join(outside, "evil.tmpl"), path.join(views, "swap.tmpl"));
-          }
+      app.set("views", views);
+      app.engine("tmpl", (fileName, options, callback) => {
+        if (!swapped) {
+          swapped = true;
+          fs.rmSync(path.join(views, "swap.tmpl"));
+          fs.symlinkSync(path.join(outside, "evil.tmpl"), path.join(views, "swap.tmpl"));
+        }
 
-          fs.readFile(fileName, "utf8", callback);
-        });
-        app.set("view engine", "tmpl");
+        fs.readFile(fileName, "utf8", callback);
+      });
+      app.set("view engine", "tmpl");
 
-        app.use((req, res) => {
-          res.render("swap");
-        });
+      app.use((req, res) => {
+        res.render("swap");
+      });
 
-        await request(app)
-          .get("/")
-          .expect(200, "<p>SAFE</p>");
-      } finally {
-        fs.rmSync(tempRoot, { recursive: true, force: true });
-      }
+      await request(app)
+        .get("/")
+        .expect(200, "<p>SAFE</p>");
     });
 
     it("should support index.<engine>", async () => {

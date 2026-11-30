@@ -214,7 +214,7 @@ describe("app", () => {
       const app = express();
 
       app.param("id", (req, res, next, val) => {
-        process.nextTick(next);
+        queueMicrotask(next);
       });
 
       app.param("id", (req, res, next, id) => {

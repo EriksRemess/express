@@ -11,6 +11,23 @@ import { withObjectPrototypeProperties } from "#test/support/object-prototype";
 
 describe("app", () => {
   describe(".render(name, fn)", () => {
+    it("should defer synchronous engines on the microtask queue and preserve the callback receiver", async () => {
+      const app = createApp();
+      const receiver = {};
+      const calls = [];
+      app.set("views", path.join(import.meta.dirname, "fixtures"));
+      app.engine(".tmpl", (file, options, callback) => callback.call(receiver, null, "rendered"));
+
+      app.render("name.tmpl", function (err, value) {
+        assert.ifError(err);
+        assert.strictEqual(this, receiver);
+        calls.push(value);
+      });
+      calls.push("returned");
+      await Promise.resolve();
+      assert.deepStrictEqual(calls, ["returned", "rendered"]);
+    });
+
     it("should support absolute paths within the configured views root", async () => {
       await new Promise((resolve, reject) => {
         const app = createApp();
@@ -451,67 +468,47 @@ describe("app", () => {
     });
 
     it("should not follow symlinks outside the configured views root", async () => {
-      await new Promise((resolve) => {
-        const app = createApp();
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-view-"));
-        const views = path.join(tempRoot, "views");
-        try {
-          fs.mkdirSync(views);
-          fs.symlinkSync(path.join(import.meta.dirname, "fixtures"), path.join(views, "escape"));
-          app.set("views", views);
+      const app = createApp();
+      using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-view-"));
+      const views = path.join(temp.path, "views");
+      fs.mkdirSync(views);
+      fs.symlinkSync(path.join(import.meta.dirname, "fixtures"), path.join(views, "escape"));
+      app.set("views", views);
 
-          app.render("escape/name.tmpl", (err) => {
-            assert.ok(err);
-            assert.equal(err.view.path, undefined);
-            fs.rmSync(tempRoot, { recursive: true, force: true });
-            resolve();
-          });
-        } catch (err) {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-          throw err;
-        }
-      });
+      const error = await new Promise(resolve => app.render("escape/name.tmpl", resolve));
+      assert.ok(error);
+      assert.equal(error.view.path, undefined);
     });
 
     it("should render the validated target when a view symlink changes before the engine reads it", async () => {
-      await new Promise((resolve, reject) => {
-        const app = createApp();
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-view-"));
-        const views = path.join(tempRoot, "views");
-        const outside = path.join(tempRoot, "outside");
-        let swapped = false;
+      const app = createApp();
+      using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-view-"));
+      const views = path.join(temp.path, "views");
+      const outside = path.join(temp.path, "outside");
+      let swapped = false;
 
-        try {
-          fs.mkdirSync(views);
-          fs.mkdirSync(outside);
-          fs.writeFileSync(path.join(views, "safe.tmpl"), "<p>SAFE</p>");
-          fs.writeFileSync(path.join(outside, "evil.tmpl"), "<p>PWN!</p>");
-          fs.symlinkSync(path.join(views, "safe.tmpl"), path.join(views, "swap.tmpl"));
+      fs.mkdirSync(views);
+      fs.mkdirSync(outside);
+      fs.writeFileSync(path.join(views, "safe.tmpl"), "<p>SAFE</p>");
+      fs.writeFileSync(path.join(outside, "evil.tmpl"), "<p>PWN!</p>");
+      fs.symlinkSync(path.join(views, "safe.tmpl"), path.join(views, "swap.tmpl"));
 
-          app.set("views", views);
-          app.engine("tmpl", (fileName, options, callback) => {
-            if (!swapped) {
-              swapped = true;
-              fs.rmSync(path.join(views, "swap.tmpl"));
-              fs.symlinkSync(path.join(outside, "evil.tmpl"), path.join(views, "swap.tmpl"));
-            }
-
-            fs.readFile(fileName, "utf8", callback);
-          });
-          app.set("view engine", "tmpl");
-
-          app.render("swap", (err, str) => {
-            fs.rmSync(tempRoot, { recursive: true, force: true });
-
-            if (err) return reject(err);
-            assert.strictEqual(str, "<p>SAFE</p>");
-            resolve();
-          });
-        } catch (err) {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-          throw err;
+      app.set("views", views);
+      app.engine("tmpl", (fileName, options, callback) => {
+        if (!swapped) {
+          swapped = true;
+          fs.rmSync(path.join(views, "swap.tmpl"));
+          fs.symlinkSync(path.join(outside, "evil.tmpl"), path.join(views, "swap.tmpl"));
         }
+
+        fs.readFile(fileName, "utf8", callback);
       });
+      app.set("view engine", "tmpl");
+
+      const result = await new Promise((resolve, reject) => {
+        app.render("swap", (err, str) => err ? reject(err) : resolve(str));
+      });
+      assert.strictEqual(result, "<p>SAFE</p>");
     });
 
     describe("caching", () => {

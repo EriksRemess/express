@@ -68,10 +68,9 @@ it('rejects invalid file offsets before starting a transfer', () => {
   }
 });
 
-it('keeps an empty file transfer empty when the file grows after stat', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'express-send-empty-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const file = path.join(dir, 'growing.txt');
+it('keeps an empty file transfer empty when the file grows after stat', async () => {
+  using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), 'express-send-empty-'));
+  const file = path.join(temp.path, 'growing.txt');
   fs.writeFileSync(file, '');
   const req = { method: 'GET', headers: {} };
   const stream = send(req, file);
@@ -80,7 +79,6 @@ it('keeps an empty file transfer empty when the file grows after stat', async t 
   const sink = new Writable({
     write(chunk, encoding, callback) { written += chunk.length; callback(); },
   });
-  sink.finished = false;
   sink.getHeader = name => headers.get(name);
   sink.setHeader = (name, value) => headers.set(name, value);
   stream.on('headers', () => fs.appendFileSync(file, 'new data'));
@@ -94,15 +92,12 @@ it('keeps an empty file transfer empty when the file grows after stat', async t 
 describe('send root resolution', () => {
   for (const missingRoot of [false, true]) {
     it(`should preserve separate async stores during overlapping ${missingRoot ? 'failed' : 'successful'} root lookups`, async (t) => {
-      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'express-send-context-'));
-      const root = path.join(tempRoot, 'root');
+      using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), 'express-send-context-'));
+      const root = path.join(temp.path, 'root');
       const filePath = path.join(root, 'file.txt');
       const storage = new AsyncLocalStorage();
 
-      t.after(() => {
-        storage.disable();
-        fs.rmSync(tempRoot, { recursive: true, force: true });
-      });
+      t.after(() => storage.disable());
 
       if (!missingRoot) {
         fs.mkdirSync(root);

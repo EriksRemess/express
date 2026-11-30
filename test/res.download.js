@@ -302,71 +302,63 @@ describe("res", () => {
           .expect(utils.shouldNotHaveHeader("Content-Disposition"));
       });
       it("should not follow symlinks outside root", async () => {
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-download-"));
-        const root = path.join(tempRoot, "root");
+        using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-download-"));
+        const root = path.join(temp.path, "root");
 
-        try {
-          fs.mkdirSync(root);
-          fs.symlinkSync(FIXTURES_PATH, path.join(root, "escape"));
+        fs.mkdirSync(root);
+        fs.symlinkSync(FIXTURES_PATH, path.join(root, "escape"));
 
-          const app = express();
-          app.use((req, res) => {
-            res.download("escape/name.txt", {
-              root,
-            });
+        const app = express();
+        app.use((req, res) => {
+          res.download("escape/name.txt", {
+            root,
           });
+        });
 
-          await request(app)
-            .get("/")
-            .expect(403)
-            .expect(utils.shouldNotHaveHeader("Content-Disposition"));
-        } finally {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-        }
+        await request(app)
+          .get("/")
+          .expect(403)
+          .expect(utils.shouldNotHaveHeader("Content-Disposition"));
       });
 
       it("should keep serving the validated file when a symlink changes after headers", async () => {
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-download-"));
-        const root = path.join(tempRoot, "root");
+        using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-download-"));
+        const root = path.join(temp.path, "root");
         const safe = path.join(root, "safe");
-        const outside = path.join(tempRoot, "outside");
+        const outside = path.join(temp.path, "outside");
 
-        try {
-          fs.mkdirSync(root);
-          fs.mkdirSync(safe);
-          fs.mkdirSync(outside);
-          fs.writeFileSync(path.join(safe, "file.txt"), "SAFE");
-          fs.writeFileSync(path.join(outside, "file.txt"), "PWN!");
-          fs.symlinkSync(safe, path.join(root, "link"));
+        fs.mkdirSync(root);
+        fs.mkdirSync(safe);
+        fs.mkdirSync(outside);
+        fs.writeFileSync(path.join(safe, "file.txt"), "SAFE");
+        fs.writeFileSync(path.join(outside, "file.txt"), "PWN!");
+        fs.symlinkSync(safe, path.join(root, "link"));
 
-          const app = express();
-          app.use((req, res) => {
-            const setHeader = res.setHeader.bind(res);
-            let swapped = false;
+        const app = express();
+        app.use((req, res) => {
+          const setHeader = res.setHeader.bind(res);
+          let swapped = false;
 
-            res.setHeader = function patchedSetHeader(name, value) {
-              if (!swapped && name === "Content-Length") {
-                swapped = true;
-                fs.rmSync(path.join(root, "link"));
-                fs.symlinkSync(outside, path.join(root, "link"));
-              }
+          res.setHeader = function patchedSetHeader(name, value) {
+            if (!swapped && name === "Content-Length") {
+              swapped = true;
+              fs.rmSync(path.join(root, "link"));
+              fs.symlinkSync(outside, path.join(root, "link"));
+            }
 
-              return setHeader(name, value);
-            };
+            return setHeader(name, value);
+          };
 
-            res.download("link/file.txt", {
-              root,
-            });
+          res.download("link/file.txt", {
+            root,
           });
+        });
 
-          await request(app)
-            .get("/")
-            .expect(200)
-            .expect("Content-Disposition", "attachment; filename=file.txt")
-            .expect(utils.shouldHaveBody(Buffer.from("SAFE")));
-        } finally {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-        }
+        await request(app)
+          .get("/")
+          .expect(200)
+          .expect("Content-Disposition", "attachment; filename=file.txt")
+          .expect(utils.shouldHaveBody(Buffer.from("SAFE")));
       });
 
     });

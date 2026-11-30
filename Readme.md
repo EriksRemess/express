@@ -2,7 +2,7 @@
 
 **Fast, unopinionated, minimalist web framework for [Node.js](https://nodejs.org).**
 
-This is the `@eriksremess/express` fork of Express: an ESM-only build for Node.js 26 and
+This is the `@eriksremess/express` fork of Express: an ESM-only build for Node.js 26.13.1 and
 newer with framework dependencies implemented locally where practical. For the
 official Express package and documentation, see [expressjs/express](https://github.com/expressjs/express).
 
@@ -44,7 +44,7 @@ app.listen(3000, () => {
 ## Installation
 
 Before installing, [download and install Node.js](https://nodejs.org/en/download/).
-Node.js 26 or higher is required.
+Node.js 26.13.1 or higher is required.
 
 If this is a brand new project, make sure to create a `package.json` first with
 the [`npm init` command](https://docs.npmjs.com/creating-a-package-json-file).
@@ -75,7 +75,7 @@ npm install @eriksremess/express
 
 ## Quick Start
 
-Create a project and install this fork using Node.js 26 or newer:
+Create a project and install this fork using Node.js 26.13.1 or newer:
 
 ```bash
 mkdir my-app

@@ -12,7 +12,7 @@ export function before(req, res, next) {
   const id = req.params.user_id;
   if (!id) return next();
   // pretend to query a database...
-  process.nextTick(() => {
+  queueMicrotask(() => {
     req.user = db.users.find(user => String(user.id) === id);
     // cant find that user
     if (!req.user) return next('route');

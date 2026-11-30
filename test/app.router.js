@@ -5,8 +5,9 @@ import express from "#express";
 import Layer from "#lib/router/layer";
 import request from "supertest";
 import assert from "node:assert";
+import { runInNewContext } from "node:vm";
 import { httpMethods } from "#lib/utils/methods";
-import {rawRequest, shouldSkipQuery} from "#test/support/utils";
+import {rawRequest} from "#test/support/utils";
 import { withObjectPrototypeProperties } from "#test/support/object-prototype";
 
 describe("app.router", () => {
@@ -135,7 +136,6 @@ describe("app.router", () => {
 
       it(
         "should include " + method.toUpperCase(),
-        { skip: method === "query" && shouldSkipQuery(process.versions.node) },
         async () => {
           const app = express();
 
@@ -255,6 +255,15 @@ describe("app.router", () => {
   });
 
   describe("when given a regexp", () => {
+    it("should use the captures of a wrapped route pattern", async () => {
+      const app = express();
+      const pattern = new Proxy(/^\/book\/(\d+)$/i, {
+        get: (target, key) => Reflect.get(target, key, target),
+      });
+      app.get(pattern, (req, res) => res.end(req.params[0]));
+      await request(app).get("/Book/42").expect(200, "42");
+    });
+
     it("should match the pathname only", async () => {
       const app = express();
 
@@ -276,19 +285,17 @@ describe("app.router", () => {
       await request(app).get("/user/10/edit").expect("editing user 10");
     });
 
-    if (supportsRegexp("(?<foo>.*)")) {
-      it("should populate req.params with named captures", async () => {
-        const app = express();
-        const re = new RegExp("^/user/(?<userId>[0-9]+)/(view|edit)?$");
+    it("should populate named and numbered captures from another realm", async () => {
+      const app = express();
+      const re = runInNewContext('new RegExp("^/user/(?<userId>[0-9]+)/(view|edit)?$")');
 
-        app.get(re, (req, res) => {
-          const id = req.params.userId, op = req.params[0];
-          res.end(op + "ing user " + id);
-        });
-
-        await request(app).get("/user/10/edit").expect("editing user 10");
+      app.get(re, (req, res) => {
+        const id = req.params.userId, op = req.params[0];
+        res.end(op + "ing user " + id);
       });
-    }
+
+      await request(app).get("/user/10/edit").expect("editing user 10");
+    });
 
     it("should ensure regexp matches path prefix", async () => {
       await new Promise((resolve, reject) => {
@@ -1334,15 +1341,6 @@ describe("app.router", () => {
     });
   });
 });
-
-function supportsRegexp(source) {
-  try {
-    new RegExp(source);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 describe("routing regressions", () => {
   it("should apply mounted authorization middleware regardless of URL case", async () => {

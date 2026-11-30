@@ -2,7 +2,8 @@
 
 ## Compatibility
 
-* Require Node.js 26 and use ESM throughout the package.
+* Require Node.js 26.13.1 and use ESM throughout the package.
+* Schedule synchronous view-engine callbacks on the microtask queue.
 * Update to `path-to-regexp` 9. Ambiguous parameters within a segment now
   assign delimiters to the last parameter: `/:file.:ext` matches
   `/foo.json.html` as `file=foo`, `ext=json.html`.
@@ -18,6 +19,7 @@
 
 ## Fixes
 
+* Recognize route patterns, cookie expiry dates, and errors from other JavaScript realms.
 * Restore `Router` and `Route` subclass and prototype overrides, including
   function methods such as `call()` and `apply()` on routers.
 * Correct file revalidation, range handling, and cache-lifetime parsing. Refresh

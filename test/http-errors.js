@@ -2,6 +2,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import { runInNewContext } from "node:vm";
 import createError, { HttpError, isHttpError } from "#lib/utils/http-errors";
 import { withObjectPrototypeProperties } from "#test/support/object-prototype";
 
@@ -32,6 +33,26 @@ describe("http-errors", () => {
     assert.strictEqual(err.statusCode, 400);
     assert.strictEqual(err.expose, true);
     assert.deepStrictEqual(err.headers, { "x-test": "1" });
+  });
+
+  it("should preserve errors created in another realm", () => {
+    const input = runInNewContext('new TypeError("invalid template")');
+    assert.strictEqual(createError(400, input), input);
+    assert.strictEqual(input.message, "invalid template");
+    assert.strictEqual(isHttpError(input), true);
+  });
+
+  it("should preserve prototype-based and proxied errors", () => {
+    function ValidationError(message) {
+      this.message = message;
+      Error.captureStackTrace(this, ValidationError);
+    }
+    Object.setPrototypeOf(ValidationError.prototype, Error.prototype);
+    for (const input of [new ValidationError("invalid"), new Proxy(new Error("invalid"), {})]) {
+      assert.strictEqual(createError(422, input), input);
+      assert.strictEqual(isHttpError(input), true);
+      assert.strictEqual(input.status, 422);
+    }
   });
 
   it("should default to 500 for invalid status", () => {

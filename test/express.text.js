@@ -5,7 +5,9 @@ let __testApp;
 import assert from "node:assert";
 import {AsyncLocalStorage} from "node:async_hooks";
 import {Buffer} from "node:buffer";
-import {Readable} from "node:stream";
+import {PassThrough, Readable} from "node:stream";
+import {runInNewContext} from "node:vm";
+import {gzipSync} from "node:zlib";
 import express from "#express";
 import request from "supertest";
 import {createListeningServer} from "#test/support/utils";
@@ -36,6 +38,38 @@ describe("express.text()", () => {
       });
       assert.strictEqual(req.body, expected);
     }
+  });
+  it("reads a buffered request after the writable side of its stream has ended", async () => {
+    const req = new PassThrough();
+    req.headers = { "content-type": "text/plain", "content-length": "3" };
+    req.end("abc");
+    await new Promise((resolve, reject) => {
+      express.text()(req, {}, error => error ? reject(error) : resolve());
+    });
+    assert.strictEqual(req.body, "abc");
+  });
+  it("parses request doubles with application metadata or the Express request prototype", async () => {
+    for (const [req, encoding] of [
+      [Object.assign(Readable.from(["hello"]), { signal: "upstream" }), "identity"],
+      [Object.setPrototypeOf(Readable.from([gzipSync("hello")]), express.request), "gzip"],
+    ]) {
+      req.headers = { "content-type": "text/plain", "content-encoding": encoding, "transfer-encoding": "chunked" };
+      await new Promise((resolve, reject) => {
+        express.text()(req, {}, error => error ? reject(error) : resolve());
+      });
+      assert.strictEqual(req.body, "hello");
+    }
+  });
+  it("reports a premature stream close even when a request double has its own signal", async () => {
+    const req = new PassThrough();
+    req.headers = { "content-type": "text/plain", "transfer-encoding": "chunked" };
+    req.signal = new AbortController().signal;
+    let error;
+    express.text()(req, {}, err => { error = err; });
+    req.destroy();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual(error?.type, "request.aborted");
+    assert.strictEqual(error.code, "ECONNABORTED");
   });
   it("should 400 when invalid content-length", async () => {
     const app = express();
@@ -340,6 +374,24 @@ describe("express.text()", () => {
     });
   });
   describe("with verify option", () => {
+    it("retains verifier metadata when a cross-realm error cannot be decorated", async () => {
+      for (const cause of runInNewContext(`[
+        Object.freeze(Object.assign(new Error("invalid"), { code: "INVALID" })),
+        Object.assign(new (class extends Error { get status() { return 409; } })("invalid"), { code: "INVALID" }),
+      ]`)) {
+        const req = Readable.from(["abc"]);
+        req.headers = { "content-type": "text/plain", "content-length": "3" };
+        const error = await new Promise(resolve => {
+          express.text({ verify() { throw cause; } })(req, {}, resolve);
+        });
+        assert.strictEqual(error.status, 403);
+        assert.strictEqual(error.type, "entity.verify.failed");
+        assert.strictEqual(error.body, "abc");
+        assert.strictEqual(error.message, "invalid");
+        assert.strictEqual(error.code, "INVALID");
+        assert.strictEqual(error.cause, cause);
+      }
+    });
     it("should assert value is function", () => {
       assert.throws(
         createApp.bind(null, {

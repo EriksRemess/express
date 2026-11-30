@@ -8,7 +8,6 @@ import express from "#express";
 import { httpMethods } from "#lib/utils/methods";
 import request from "supertest";
 import utils from "#test/support/utils";
-import {shouldSkipQuery} from "#test/support/utils";
 describe("res", () => {
   describe(".send()", () => {
     it('should set body to ""', async () => {
@@ -369,9 +368,6 @@ describe("res", () => {
           "should send ETag in response to " +
             method.toUpperCase() +
             " request",
-          {
-            skip: method === "query" && shouldSkipQuery(process.versions.node),
-          },
           async () => {
             const app = express();
             app[method]("/", (req, res) => {

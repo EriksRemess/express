@@ -212,7 +212,7 @@ describe("res", () => {
               cb(error);
             }, 10);
           });
-          test.req.abort();
+          test.req.destroy();
         });
         app.use((err, req, res, next) => {
           error = err;
@@ -257,7 +257,7 @@ describe("res", () => {
               cb();
             });
           });
-          test.req.abort();
+          test.req.destroy();
         });
         const server = app.listen();
         const test = request(server).get("/");
@@ -284,7 +284,7 @@ describe("res", () => {
               cb();
             });
           });
-          test.req.abort();
+          test.req.destroy();
         });
         const server = app.listen();
         const test = request(server).get("/");
@@ -899,28 +899,24 @@ describe("res", () => {
       });
 
       it("should not follow extension fallback symlinks outside root", async () => {
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-sendfile-"));
-        const root = path.join(tempRoot, "root");
-        const outside = path.join(tempRoot, "outside");
+        using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-sendfile-"));
+        const root = path.join(temp.path, "root");
+        const outside = path.join(temp.path, "outside");
 
-        try {
-          fs.mkdirSync(root);
-          fs.mkdirSync(outside);
-          fs.writeFileSync(path.join(outside, "escape.txt"), "PWN!");
-          fs.symlinkSync(path.join(outside, "escape.txt"), path.join(root, "escape.txt"));
+        fs.mkdirSync(root);
+        fs.mkdirSync(outside);
+        fs.writeFileSync(path.join(outside, "escape.txt"), "PWN!");
+        fs.symlinkSync(path.join(outside, "escape.txt"), path.join(root, "escape.txt"));
 
-          const app = express();
-          app.use((req, res) => {
-            res.sendFile("escape", {
-              extensions: "txt",
-              root,
-            });
+        const app = express();
+        app.use((req, res) => {
+          res.sendFile("escape", {
+            extensions: "txt",
+            root,
           });
+        });
 
-          await request(app).get("/").expect(403);
-        } finally {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-        }
+        await request(app).get("/").expect(403);
       });
     });
     describe('with "index" option', () => {
@@ -937,28 +933,24 @@ describe("res", () => {
       });
 
       it("should not follow index fallback symlinks outside root", async () => {
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-sendfile-"));
-        const root = path.join(tempRoot, "root");
+        using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-sendfile-"));
+        const root = path.join(temp.path, "root");
         const docs = path.join(root, "docs");
-        const outside = path.join(tempRoot, "outside");
+        const outside = path.join(temp.path, "outside");
 
-        try {
-          fs.mkdirSync(docs, { recursive: true });
-          fs.mkdirSync(outside);
-          fs.writeFileSync(path.join(outside, "index.html"), "PWN!");
-          fs.symlinkSync(path.join(outside, "index.html"), path.join(docs, "index.html"));
+        fs.mkdirSync(docs, { recursive: true });
+        fs.mkdirSync(outside);
+        fs.writeFileSync(path.join(outside, "index.html"), "PWN!");
+        fs.symlinkSync(path.join(outside, "index.html"), path.join(docs, "index.html"));
 
-          const app = express();
-          app.use((req, res) => {
-            res.sendFile("docs/", {
-              root,
-            });
+        const app = express();
+        app.use((req, res) => {
+          res.sendFile("docs/", {
+            root,
           });
+        });
 
-          await request(app).get("/").expect(403);
-        } finally {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-        }
+        await request(app).get("/").expect(403);
       });
     });
     describe('with "root" option', () => {
@@ -1022,98 +1014,86 @@ describe("res", () => {
         await request(app).get("/").expect(403);
       });
       it("should not follow symlinks outside root", async () => {
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-sendfile-"));
-        const root = path.join(tempRoot, "root");
+        using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-sendfile-"));
+        const root = path.join(temp.path, "root");
 
-        try {
-          fs.mkdirSync(root);
-          fs.symlinkSync(fixtures, path.join(root, "escape"));
+        fs.mkdirSync(root);
+        fs.symlinkSync(fixtures, path.join(root, "escape"));
 
-          const app = express();
-          app.use((req, res) => {
-            res.sendFile("escape/name.txt", {
-              root,
-            });
+        const app = express();
+        app.use((req, res) => {
+          res.sendFile("escape/name.txt", {
+            root,
           });
+        });
 
-          await request(app).get("/").expect(403);
-        } finally {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-        }
+        await request(app).get("/").expect(403);
       });
 
       it("should resolve the current root after replacement with a symlink", async () => {
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-sendfile-"));
-        const root = path.join(tempRoot, "root");
-        const replacement = path.join(tempRoot, "replacement");
-        const outside = path.join(tempRoot, "outside");
+        using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-sendfile-"));
+        const root = path.join(temp.path, "root");
+        const replacement = path.join(temp.path, "replacement");
+        const outside = path.join(temp.path, "outside");
 
-        try {
-          fs.mkdirSync(root);
-          fs.mkdirSync(replacement);
-          fs.mkdirSync(outside);
-          fs.writeFileSync(path.join(root, "file.txt"), "BEFORE");
-          fs.writeFileSync(path.join(replacement, "file.txt"), "AFTER");
-          fs.writeFileSync(path.join(outside, "file.txt"), "PWN!");
-          fs.symlinkSync(outside, path.join(replacement, "escape"));
+        fs.mkdirSync(root);
+        fs.mkdirSync(replacement);
+        fs.mkdirSync(outside);
+        fs.writeFileSync(path.join(root, "file.txt"), "BEFORE");
+        fs.writeFileSync(path.join(replacement, "file.txt"), "AFTER");
+        fs.writeFileSync(path.join(outside, "file.txt"), "PWN!");
+        fs.symlinkSync(outside, path.join(replacement, "escape"));
 
-          const app = express();
-          app.use((req, res) => {
-            res.sendFile(req.path, {
-              root,
-            });
+        const app = express();
+        app.use((req, res) => {
+          res.sendFile(req.path, {
+            root,
           });
+        });
 
-          await request(app).get("/file.txt").expect(200, "BEFORE");
+        await request(app).get("/file.txt").expect(200, "BEFORE");
 
-          fs.rmSync(root, { recursive: true, force: true });
-          fs.symlinkSync(replacement, root);
+        fs.rmSync(root, { recursive: true, force: true });
+        fs.symlinkSync(replacement, root);
 
-          await request(app).get("/file.txt").expect(200, "AFTER");
-          await request(app).get("/escape/file.txt").expect(403);
-        } finally {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-        }
+        await request(app).get("/file.txt").expect(200, "AFTER");
+        await request(app).get("/escape/file.txt").expect(403);
       });
 
       it("should keep serving the validated file when a symlink changes after headers", async () => {
-        const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "express-sendfile-"));
-        const root = path.join(tempRoot, "root");
+        using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "express-sendfile-"));
+        const root = path.join(temp.path, "root");
         const safe = path.join(root, "safe");
-        const outside = path.join(tempRoot, "outside");
+        const outside = path.join(temp.path, "outside");
 
-        try {
-          fs.mkdirSync(root);
-          fs.mkdirSync(safe);
-          fs.mkdirSync(outside);
-          fs.writeFileSync(path.join(safe, "file.txt"), "SAFE");
-          fs.writeFileSync(path.join(outside, "file.txt"), "PWN!");
-          fs.symlinkSync(safe, path.join(root, "link"));
+        fs.mkdirSync(root);
+        fs.mkdirSync(safe);
+        fs.mkdirSync(outside);
+        fs.writeFileSync(path.join(safe, "file.txt"), "SAFE");
+        fs.writeFileSync(path.join(outside, "file.txt"), "PWN!");
+        fs.symlinkSync(safe, path.join(root, "link"));
 
-          const app = express();
-          app.use((req, res) => {
-            const setHeader = res.setHeader.bind(res);
-            let swapped = false;
+        const app = express();
+        app.use((req, res) => {
+          const setHeader = res.setHeader.bind(res);
+          let swapped = false;
 
-            res.setHeader = function patchedSetHeader(name, value) {
-              if (!swapped && name === "Content-Length") {
-                swapped = true;
-                fs.rmSync(path.join(root, "link"));
-                fs.symlinkSync(outside, path.join(root, "link"));
-              }
+          res.setHeader = function patchedSetHeader(name, value) {
+            if (!swapped && name === "Content-Length") {
+              swapped = true;
+              fs.rmSync(path.join(root, "link"));
+              fs.symlinkSync(outside, path.join(root, "link"));
+            }
 
-              return setHeader(name, value);
-            };
+            return setHeader(name, value);
+          };
 
-            res.sendFile("link/file.txt", {
-              root,
-            });
+          res.sendFile("link/file.txt", {
+            root,
           });
+        });
 
-          await request(app).get("/").expect(200, "SAFE");
-        } finally {
-          fs.rmSync(tempRoot, { recursive: true, force: true });
-        }
+        await request(app).get("/").expect(200, "SAFE");
       });
 
     });

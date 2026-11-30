@@ -5,7 +5,9 @@ let __testApp;
 import assert from "node:assert";
 import {AsyncLocalStorage} from "node:async_hooks";
 import express from "#express";
+import { IncomingMessage } from "node:http";
 import net from "node:net";
+import { gzipSync } from "node:zlib";
 import request from "supertest";
 import {createListeningServer} from "#test/support/utils";
 import {Buffer} from "node:buffer";
@@ -119,6 +121,45 @@ describe("express.raw()", () => {
       "Content-Encoding": "gzip",
       "Content-Type": "application/octet-stream",
     }, Buffer.from("1f8b080000000000000bcb4bcc4d", "hex"));
+  });
+
+  it("should finish inflating a complete upload after the socket closes", async () => {
+    const socket = new net.Socket();
+    const req = new IncomingMessage(socket);
+    const body = Buffer.from("complete upload");
+    const compressed = gzipSync(body);
+    req.headers = {
+      "content-type": "application/octet-stream",
+      "content-encoding": "gzip",
+      "content-length": String(compressed.length),
+    };
+    req.once("end", () => socket.destroy());
+    const parsed = new Promise((resolve, reject) => {
+      express.raw()(req, {}, error => error ? reject(error) : resolve());
+    });
+    req.push(compressed);
+    req.complete = true;
+    req.push(null);
+    await parsed;
+    assert.deepStrictEqual(req.body, body);
+  });
+
+  it("should release socket listeners after reading a body on a keep-alive connection", async t => {
+    const socket = new net.Socket();
+    t.after(() => socket.destroy());
+    const listeners = socket.listenerCount("close");
+    for (let i = 0; i < 3; i++) {
+      const req = new IncomingMessage(socket);
+      req.headers = { "content-type": "application/octet-stream", "content-length": "1" };
+      const parsed = new Promise((resolve, reject) => {
+        express.raw()(req, {}, error => error ? reject(error) : resolve());
+      });
+      req.push(Buffer.from("x"));
+      req.complete = true;
+      req.push(null);
+      await parsed;
+    }
+    assert.strictEqual(socket.listenerCount("close"), listeners);
   });
 
   describe("with limit option", () => {
@@ -617,6 +658,7 @@ async function assertAbortedRequest(headers, body) {
       try {
         assert.strictEqual(err.status, 400);
         assert.strictEqual(err.type, "request.aborted");
+        assert.strictEqual(err.code, "ECONNABORTED");
         assert.strictEqual(routed, false);
         resolve();
       } catch (error) {
