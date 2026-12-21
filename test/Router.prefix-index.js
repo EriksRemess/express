@@ -186,6 +186,48 @@ describe('literal prefixes in dynamic route indexes', () => {
     assert.deepEqual(await dispatch(router, '/items/x/action-9'), ['mount-3', 9, 'mount-12']);
   });
 
+  for (const prefix of ['/items', '']) {
+    it(`skips unrelated ${prefix}/:id/action-N mounts for exact and child requests`, async t => {
+      const router = Router();
+      for (let i = 0; i < 32; i++) {
+        router.use(`${prefix}/:id/action-${i}`, (req, res) => {
+          res.end([i, req.params.id, req.baseUrl, req.url]);
+        });
+      }
+      const matches = router.stack.map(layer => t.mock.method(layer, 'match'));
+      const base = `${prefix}/a%2Fb/Action-31`;
+      for (const suffix of ['', '/', '/child?q=1']) {
+        assert.deepEqual(await dispatch(router, base + suffix), [31, 'a/b', base, suffix || '/']);
+      }
+      assert.equal(matches.reduce((sum, match) => sum + match.mock.callCount(), 0), 3);
+      assert.equal(await dispatch(router, `${prefix}/%FF/action-310/child`), 'missing');
+      await assert.rejects(dispatch(router, `${prefix}/%FF/action-0/child`), { status: 400 });
+    });
+  }
+
+  it('restores mount state and reselects indexed middleware after a child URL rewrite', async () => {
+    const router = Router({ caseSensitive: true });
+    const hits = [];
+    pad(router, true);
+    router.use('/:tenant/:id/View', (req, res, next) => {
+      hits.push([req.baseUrl, req.url]);
+      req.url = '/new?x=1';
+      next();
+    });
+    router.use('/docs/:id/View/old', (req, res) => res.end('stale'));
+    router.use('/docs/:id/View/:page', (req, res, next) => {
+      hits.push([req.baseUrl, req.url, req.params.page]);
+      next();
+    });
+    router.get('/docs/:id/View/new', (req, res) => res.end([...hits, [req.baseUrl, req.url, req.originalUrl]]));
+    assert.deepEqual(await dispatch(router, '/docs/42/View/old'), [
+      ['/docs/42/View', '/old'],
+      ['/docs/42/View/new', '/?x=1', 'new'],
+      ['', '/docs/42/View/new?x=1', '/docs/42/View/old'],
+    ]);
+    assert.equal(await dispatch(router, '/docs/42/view/old'), 'missing');
+  });
+
   it('keeps overlapping dynamic and static mounts in registration order', async () => {
     const router = Router();
     const hits = [];
