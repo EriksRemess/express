@@ -64,6 +64,73 @@ describe('literal prefixes in dynamic route indexes', () => {
     await assert.rejects(dispatch(router, '/items/%FF/action-0'), { status: 400 });
   });
 
+  for (const prefix of ['/items/:id', '/:id', '/items/:id/:section']) {
+    it(`skips unrelated middle segments after ${prefix}`, async () => {
+      const router = Router();
+      let attempts = 0;
+      for (let i = 0; i < 32; i++) {
+        router.get(`${prefix}/action-${i}/:detail`, (req, res) => {
+          res.end([i, req.params.id, req.params.detail]);
+        });
+        const layer = router.stack.at(-1);
+        const match = layer.match;
+        layer.match = function (...args) {
+          attempts++;
+          return match.apply(this, args);
+        };
+      }
+      const base = prefix.replace(':id', 'a%2Fb').replace(':section', 'books');
+      assert.deepEqual(await dispatch(router, `${base}/AcTion-31/hello%20world/`), [31, 'a/b', 'hello world']);
+      assert.equal(attempts, 1);
+      assert.equal(await dispatch(router, `${base}/action-310/%FF`), 'missing');
+      await assert.rejects(dispatch(router, `${base}/action-0/%FF`), { status: 400 });
+    });
+  }
+
+  it('merges middle, prefix and tail matches in order across URL rewrites', async () => {
+    const router = Router();
+    const hits = [];
+    pad(router);
+    router.get('/:tenant/:id/view/:page', (req, res, next) => { hits.push('view'); next('route'); });
+    router.use('/docs/:id', (req, res, next) => { hits.push(req.url); next(); });
+    router.get('/docs/:id/:action/one', (req, res, next) => { hits.push('one'); next(); });
+    router.get('/docs/:id/edit/:page', (req, res) => res.end('earlier'));
+    router.get('/docs/:id/view/:page', (req, res, next) => { req.url = '/docs/42/edit/two'; next(); });
+    router.get('/docs/:id/view/:page', (req, res) => res.end('stale'));
+    router.get('/docs/:id/edit/:page', (req, res) => res.end([...hits, req.params.page]));
+    assert.deepEqual(await dispatch(router, '/docs/42/view/one'), ['view', '/view/one', 'one', 'two']);
+  });
+
+  it('checks different depths under one prefix and preserves loose trailing slashes', async () => {
+    const router = Router();
+    const hits = [];
+    pad(router);
+    router.get('/p/:a/:b/view/:id', (req, res, next) => { hits.push('deep'); next(); });
+    router.get('/p/:a/list/:b/:id', (req, res) => res.end([...hits, req.params.id]));
+    router.get('/p/:a/list/', (req, res) => res.end('list'));
+    assert.deepEqual(await dispatch(router, '/p/x/list/view/42'), ['deep', '42']);
+    assert.equal(await dispatch(router, '/p/x/list'), 'list');
+    assert.equal(await dispatch(router, '/p/x/list/'), 'list');
+  });
+
+  it('keeps variable-width and escaped patterns alongside strict middle segments', async () => {
+    const router = Router({ strict: true, caseSensitive: true });
+    pad(router);
+    for (const [pattern, url] of [
+      ['/p/*parts/view/:id', '/p/a/b/view/1'],
+      ['/p/:name{/:extra}/edit/:id', '/p/a/b/edit/2'],
+      ['/p/:"name/with/slashes"/read/:id', '/p/a/read/3'],
+      ['/p/:name/escaped\\+/:id', '/p/a/escaped+/4'],
+      ['/p//:name/save/:id', '/p//a/save/5'],
+      ['/p/:name/Save/:id', '/p/a/Save/6'],
+    ]) {
+      router.get(pattern, (req, res) => res.end(req.params.id));
+      assert.equal(await dispatch(router, url), url.at(-1));
+    }
+    assert.equal(await dispatch(router, '/p/a/save/6'), 'missing');
+    assert.equal(await dispatch(router, '/p/a/Save/6/'), 'missing');
+  });
+
   it('keeps optional endings and middleware between groups of required endings', async () => {
     const router = Router({ strict: true, caseSensitive: true });
     for (let i = 0; i < 16; i++) {
