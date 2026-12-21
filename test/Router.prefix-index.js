@@ -64,6 +64,30 @@ describe('literal prefixes in dynamic route indexes', () => {
     await assert.rejects(dispatch(router, '/items/%FF/action-0'), { status: 400 });
   });
 
+  it('skips unrelated literal endings when the first segment is a parameter', async t => {
+    const router = Router();
+    for (let i = 0; i < 32; i++) {
+      router.get(`/:tenant/action-${i}`, (req, res) => res.end([i, req.params.tenant]));
+    }
+    const matches = router.stack.map(layer => t.mock.method(layer, 'match'));
+    assert.deepEqual(await dispatch(router, '/a%2Fb/AcTion-31/'), [31, 'a/b']);
+    assert.equal(matches.reduce((sum, match) => sum + match.mock.callCount(), 0), 1);
+    assert.equal(await dispatch(router, '/%FF/action-310'), 'missing');
+    await assert.rejects(dispatch(router, '/%FF/action-0'), { status: 400 });
+  });
+
+  it('keeps parameter-first endings in order with prefixed routes and wildcards', async () => {
+    const router = Router({ strict: true, caseSensitive: true });
+    const hits = [];
+    pad(router);
+    router.get('/:tenant/:id/View', (req, res, next) => { hits.push(req.params.tenant); next('route'); });
+    router.get('/docs/:id/View', (req, res, next) => { hits.push(req.params.id); next(); });
+    router.get('/*parts/View', (req, res) => res.end([...hits, req.params.parts]));
+    assert.deepEqual(await dispatch(router, '/docs/42/View'), ['docs', '42', ['docs', '42']]);
+    assert.equal(await dispatch(router, '/docs/42/view'), 'missing');
+    assert.equal(await dispatch(router, '/docs/42/View/'), 'missing');
+  });
+
   for (const prefix of ['/items/:id', '/:id', '/items/:id/:section']) {
     it(`skips unrelated middle segments after ${prefix}`, async () => {
       const router = Router();
