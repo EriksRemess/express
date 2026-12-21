@@ -2,6 +2,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import mime from "mime-types";
 import accepts from "#lib/utils/accepts";
 
 function makeReq(headers) {
@@ -147,6 +148,20 @@ describe("accepts", () => {
   it("should ignore invalid provided media type candidates", () => {
     const accept = accepts(makeReq({ accept: "application/json" }));
     assert.strictEqual(accept.types("bogus", "json"), "json");
+  });
+
+  it("should skip missing entries in sparse media type offers", t => {
+    const lookup = t.mock.method(mime, "lookup");
+    const types = new Array(32);
+    types[31] = "json";
+    assert.strictEqual(accepts(makeReq({ accept: "*/*" })).types(types), "json");
+    assert.strictEqual(lookup.mock.callCount(), 1);
+  });
+
+  it("should ignore non-string MIME mappings instead of coercing them", t => {
+    t.mock.method(mime, "lookup", () => ["application/json"]);
+    const accept = accepts(makeReq({ accept: "application/json" }));
+    assert.strictEqual(accept.types("custom", "application/json"), "application/json");
   });
 
   it("should negotiate charsets", () => {

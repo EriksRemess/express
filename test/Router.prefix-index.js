@@ -205,6 +205,21 @@ describe('literal prefixes in dynamic route indexes', () => {
     });
   }
 
+  it('skips routes requiring a child segment even when middleware ends at the same literal', async t => {
+    const router = Router();
+    pad(router);
+    for (let i = 0; i < 8; i++) {
+      router.get(`/items/:id/view/:page-${i}`, (req, res) => res.end(i));
+    }
+    const matches = router.stack.slice(-8).map(layer => t.mock.method(layer, 'match'));
+    router.use('/items/:id/view/', (req, res, next) => { req.mounted = req.baseUrl; next(); });
+    router.use('/items/:id/view', (req, res) => res.end([req.mounted, req.url]));
+    assert.deepEqual(await dispatch(router, '/items/42/view'), ['/items/42/view', '/']);
+    assert.deepEqual(await dispatch(router, '/items/42/view/'), ['/items/42/view', '/']);
+    assert.equal(matches.reduce((sum, match) => sum + match.mock.callCount(), 0), 0);
+    assert.equal(await dispatch(router, '/items/42/view/page-7'), 7);
+  });
+
   it('restores mount state and reselects indexed middleware after a child URL rewrite', async () => {
     const router = Router({ caseSensitive: true });
     const hits = [];
