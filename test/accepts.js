@@ -38,6 +38,21 @@ describe("accepts", () => {
     );
   });
 
+  it("should honor specific exclusions before comparing the offered types", () => {
+    const accept = accepts(makeReq({ accept: "*/*;q=1, text/*;q=.5, text/html;q=0" }));
+    assert.strictEqual(accept.types("html", "text", "json"), "json");
+    assert.strictEqual(accept.types("html", "text"), "text");
+    assert.strictEqual(accept.types("html"), false);
+  });
+
+  it("should break quality ties by specificity, header order and then offer order", () => {
+    const accept = accepts(makeReq({ accept: "image/*, text/plain, application/json" }));
+    assert.strictEqual(accept.types("png", "json", "text"), "text");
+    assert.strictEqual(accept.types("bogus", " json ", "application/json"), " json ");
+    assert.strictEqual(accept.types("png", "gif"), "png");
+    assert.deepStrictEqual(accept.types(), ["image/*", "text/plain", "application/json"]);
+  });
+
   it("should accept boundary quality values with trailing dots", () => {
     const accept = accepts(makeReq({
       accept: "text/html;q=1., application/json;q=.5",

@@ -3,6 +3,25 @@ import assert from 'node:assert/strict';
 import parseurl, { getProtohost, originalurl } from '#lib/utils/parseurl';
 
 describe('parseurl', () => {
+  it('splits only at the first question mark before a fragment', () => {
+    for (const [url, pathname, query] of [
+      ['/items', '/items', null],
+      ['/items?', '/items', ''],
+      ['/items??q=1?2', '/items', '?q=1?2'],
+      ['/items#ignored?q=1', '/items', null],
+      ['/a b/%3F?q=one two#ignored', '/a b/%3F', 'q=one two'],
+      ['//a/../b?x=%23&next=/c?d', '//a/../b', 'x=%23&next=/c?d'],
+    ]) {
+      const parsed = parseurl({ url });
+      const search = query === null ? null : '?' + query;
+      assert.equal(parsed.href, url);
+      assert.equal(parsed.pathname, pathname);
+      assert.equal(parsed.query, query);
+      assert.equal(parsed.search, search);
+      assert.equal(parsed.path, pathname + (search || ''));
+    }
+  });
+
   for (const prefix of ['', 'http://example.com', 'https://[::1]:8443']) {
     for (const path of ['/public/../admin/secret', '/public/%2e%2e/admin/secret', '/public\\..\\admin/secret']) {
       it(`should preserve the raw pathname in ${prefix}${path}`, () => {
