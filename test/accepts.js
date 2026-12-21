@@ -2,7 +2,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import mime from "mime-types";
+import mime from "#lib/utils/mime";
 import accepts from "#lib/utils/accepts";
 
 function makeReq(headers) {

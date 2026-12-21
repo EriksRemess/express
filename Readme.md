@@ -167,6 +167,12 @@ Then run `npm test`:
 npm test
 ```
 
+### Updating MIME data
+
+After updating `mime-db` or `mime-types` in the development dependencies, run
+`npm run generate:mime` and commit `lib/utils/mime-data.json` with the change.
+The package includes this file so applications need neither dependency at runtime.
+
 ## Current project team members
 
 For information about the governance of the express.js project, see [GOVERNANCE.md](https://github.com/expressjs/discussions/blob/HEAD/docs/GOVERNANCE.md).

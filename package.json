@@ -49,7 +49,6 @@
     "api"
   ],
   "dependencies": {
-    "mime-types": "^3.0.2",
     "path-to-regexp": "^9.0.1"
   },
   "devDependencies": {
@@ -59,6 +58,8 @@
     "express-session": "^1.19.0",
     "hbs": "^4.4.0",
     "marked": "^18.4.2",
+    "mime-db": "1.54.0",
+    "mime-types": "3.0.2",
     "morgan": "^1.12.1",
     "supertest": "^7.3.2"
   },
@@ -72,6 +73,7 @@
     "lib/"
   ],
   "scripts": {
+    "generate:mime": "node scripts/generate-mime.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "node --import ./test/support/env.js --test --test-concurrency=1 ./test/*.js ./test/acceptance/*.js",
