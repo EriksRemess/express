@@ -101,6 +101,15 @@ describe("res", () => {
         .expect("ETag", /^(?:W\/)?"[^"]+"$/)
         .expect(200, "tobi");
     });
+    it("should honor an explicit etag option over the application default", async () => {
+      const file = path.resolve(fixtures, "name.txt");
+      const enabled = createApp(file, { etag: true }).disable("etag");
+      const disabled = createApp(file, { etag: false });
+
+      const response = await request(enabled).get("/").expect(200, "tobi").expect("ETag", /^W\//);
+      await request(disabled).get("/").set("If-None-Match", response.headers.etag)
+        .expect(200, "tobi").expect(utils.shouldNotHaveHeader("ETag"));
+    });
     it("should 304 when ETag matches", async () => {
       await new Promise((resolve, reject) => {
         const app = createApp(path.resolve(fixtures, "name.txt"));

@@ -890,6 +890,35 @@ function shouldContainInBody(str) {
 }
 
 describe("JSON parsing error identity", () => {
+  it("should preserve literal dollar signs in strict JSON error stacks", async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((err, req, res, next) => res.status(err.status).json({ message: err.message, stack: err.stack }));
+    const { body } = await request(app).post("/").type("json").send('"$&"').expect(400);
+    assert.ok(body.stack.startsWith(`SyntaxError: ${body.message}\n`));
+  });
+
+  it("should preserve validation metadata from a custom reviver", async () => {
+    const app = createApp({
+      reviver(key, value) {
+        if (key === "quantity") {
+          throw Object.assign(new Error("invalid quantity"), { status: 422, type: "quantity.invalid" });
+        }
+        return value;
+      },
+    });
+    await request(app).post("/").send({ quantity: -1 })
+      .expect(422, "[quantity.invalid] invalid quantity");
+  });
+
+  it("should report a frozen reviver error without replacing its message", async () => {
+    const app = createApp({
+      reviver() { throw Object.freeze(new Error("invalid value")); },
+    });
+    await request(app).post("/").send({ quantity: -1 })
+      .expect(400, "[entity.parse.failed] invalid value");
+  });
+
   for (const body of ["{", "true"]) {
     it(`should preserve SyntaxError for ${body}`, async () => {
       const app = express();

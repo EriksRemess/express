@@ -5,12 +5,66 @@ import express from "#express";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import tmpl from "#test/support/tmpl";
 import { withObjectPrototypeProperties } from "#test/support/object-prototype";
 
 
 describe("app", () => {
   describe(".render(name, fn)", () => {
+    it("should resolve cached views again after changing the views directory", async () => {
+      const app = express();
+      const render = promisify(app.render.bind(app));
+      app.enable("view cache");
+      app.engine("tmpl", (file, options, callback) => callback(null, path.basename(path.dirname(file))));
+      app.set("views", path.join(import.meta.dirname, "fixtures", "default_layout"));
+      assert.strictEqual(await render("user.tmpl"), "default_layout");
+
+      app.set("views", path.join(import.meta.dirname, "fixtures", "local_layout"));
+      assert.strictEqual(await render("user.tmpl"), "local_layout");
+    });
+
+    it("should respect changes in the search order of cached view directories", async () => {
+      const app = express();
+      const render = promisify(app.render.bind(app));
+      const roots = ["default_layout", "local_layout"].map(dir => path.join(import.meta.dirname, "fixtures", dir));
+      app.enable("view cache");
+      app.engine("tmpl", (file, options, callback) => callback(null, path.dirname(file)));
+      app.set("views", roots);
+      assert.strictEqual(await render("user.tmpl"), roots[0]);
+
+      app.get("views").reverse();
+      assert.strictEqual(await render("user.tmpl"), roots[0]);
+    });
+
+    it("should use a replacement engine for cached views in a mounted app", async () => {
+      const parent = express();
+      const app = express();
+      parent.use(app);
+      const render = promisify(app.render.bind(app));
+      app.enable("view cache");
+      app.set("views", path.join(import.meta.dirname, "fixtures"));
+      parent.engine("tmpl", (file, options, callback) => callback(null, "first"));
+      assert.strictEqual(await render("name.tmpl"), "first");
+
+      parent.engine(".tmpl", (file, options, callback) => callback(null, "second"));
+      assert.strictEqual(await render("name.tmpl"), "second");
+    });
+
+    it("should use a new default engine for a cached extensionless view", async () => {
+      const app = express();
+      const render = promisify(app.render.bind(app));
+      app.enable("view cache");
+      app.set("views", path.join(import.meta.dirname, "fixtures"));
+      app.engine("tmpl", (file, options, callback) => callback(null, "tmpl"));
+      app.engine("html", (file, options, callback) => callback(null, "html"));
+      app.set("view engine", "tmpl");
+      assert.strictEqual(await render("user"), "tmpl");
+
+      app.set("view engine", "html");
+      assert.strictEqual(await render("user"), "html");
+    });
+
     it("should defer synchronous engines on the microtask queue and preserve the callback receiver", async () => {
       const app = createApp();
       const receiver = {};
@@ -316,6 +370,45 @@ describe("app", () => {
     });
 
     describe("caching", () => {
+      it("should reuse a view subclass that wraps its engine", async () => {
+        const app = createApp();
+        const render = promisify(app.render.bind(app));
+        let lookups = 0;
+        class WrappedView extends app.get("view") {
+          constructor(name, options) {
+            super(name, options);
+            this.engine = this.engine.bind(this);
+            lookups++;
+          }
+        }
+        app.set("views", path.join(import.meta.dirname, "fixtures"));
+        app.set("view", WrappedView);
+        app.enable("view cache");
+
+        await render("name.tmpl");
+        await render("name.tmpl");
+        assert.strictEqual(lookups, 1);
+      });
+
+      it("should refresh custom views when their inherited engine changes", async () => {
+        const parent = express();
+        const app = express();
+        const render = promisify(app.render.bind(app));
+        parent.use(app);
+        app.enable("view cache");
+        app.set("view", class {
+          constructor(name, options) {
+            this.path = name;
+            this.render = options.engines[path.extname(name)].bind(null, name);
+          }
+        });
+
+        parent.engine("custom", (file, options, callback) => callback(null, "first"));
+        assert.strictEqual(await render("name.custom"), "first");
+        parent.engine("custom", (file, options, callback) => callback(null, "second"));
+        assert.strictEqual(await render("name.custom"), "second");
+      });
+
       it("should always lookup view without cache", async () => {
         await new Promise((resolve, reject) => {
           const app = express();

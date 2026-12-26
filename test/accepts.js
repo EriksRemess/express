@@ -65,6 +65,25 @@ describe("accepts", () => {
     );
   });
 
+  for (const [method, header, first, second] of [
+    ["types", "accept", "text/plain", "text/html"],
+    ["encodings", "accept-encoding", "br", "gzip"],
+    ["charsets", "accept-charset", "utf-8", "iso-8859-1"],
+    ["languages", "accept-language", "lv", "en"],
+  ]) {
+    it(`should keep the first equally preferred occurrence in ${header}`, () => {
+      const accept = accepts(makeReq({ [header]: `${first}, ${second}, ${first}` }));
+      assert.strictEqual(accept[method](second, first), first);
+    });
+
+    it(`should respect quality values with surrounding whitespace in ${header}`, () => {
+      const accept = accepts(makeReq({ [header]: `${first}; Q = 0, ${second}; q=0.5` }));
+      assert.strictEqual(accept[method](first, second), second);
+      const preferred = accepts(makeReq({ [header]: `${first}; q = 0.8, ${second}; q=0.5` }));
+      assert.strictEqual(preferred[method](first, second), first);
+    });
+  }
+
   it("should ignore media ranges with malformed quality values", () => {
     const accept = accepts(makeReq({
       accept: "text/html;q=.5x, application/json;q=.4",
@@ -134,6 +153,17 @@ describe("accepts", () => {
     );
   });
 
+  it("should honor a more specific exclusion with additional media parameters", () => {
+    const accept = accepts(makeReq({ accept: "text/html;level=1, text/html;level=1;version=2;q=0" }));
+    assert.strictEqual(accept.types("text/html;level=1;version=2"), false);
+    assert.strictEqual(accept.types("text/html;level=1;version=3"), "text/html;level=1;version=3");
+  });
+
+  it("should prefer the more specific media match before header order at equal quality", () => {
+    const accept = accepts(makeReq({ accept: "text/html;level=1, text/html;level=1;version=2" }));
+    assert.strictEqual(accept.types("text/html;level=1", "text/html;level=1;version=2"), "text/html;level=1;version=2");
+  });
+
   it("should allow wildcard media type parameters", () => {
     const accept = accepts(
       makeReq({ accept: "text/html; level=*; q=.7, text/html; q=.5" }),
@@ -143,6 +173,18 @@ describe("accepts", () => {
       accept.types(["text/html;level=two", "text/html"]),
       "text/html;level=two",
     );
+  });
+
+  it("should give an explicit media parameter precedence over a wildcard value", () => {
+    const accept = accepts(makeReq({ accept: "text/html;level=*, text/html;level=2;q=0" }));
+    assert.strictEqual(accept.types("text/html;level=2"), false);
+    assert.strictEqual(accept.types("text/html;level=1"), "text/html;level=1");
+  });
+
+  it("should ignore empty parameter separators when matching a parameterized offer", () => {
+    const accept = accepts(makeReq({ accept: 'text/html; ; level = "one"; ;q=0, text/html' }));
+    assert.strictEqual(accept.types("text/html;level=one"), false);
+    assert.strictEqual(accept.types("text/html;level=two"), "text/html;level=two");
   });
 
   it("should ignore invalid provided media type candidates", () => {
@@ -156,6 +198,15 @@ describe("accepts", () => {
     types[31] = "json";
     assert.strictEqual(accepts(makeReq({ accept: "*/*" })).types(types), "json");
     assert.strictEqual(lookup.mock.callCount(), 1);
+  });
+
+  it("should select the first present offer when Accept is missing", () => {
+    const types = new Array(3);
+    const accept = accepts(makeReq());
+    assert.strictEqual(accept.types(types), false);
+    types[1] = "json";
+    types[2] = "html";
+    assert.strictEqual(accept.types(types), "json");
   });
 
   it("should ignore non-string MIME mappings instead of coercing them", t => {
@@ -203,6 +254,27 @@ describe("accepts", () => {
     assert.deepStrictEqual(accept.encodings(), ["identity"]);
     assert.strictEqual(accept.encodings("gzip"), false);
     assert.strictEqual(accept.encodings("identity"), "identity");
+  });
+
+  it("should rank implicit identity after explicit encodings even with empty entries", () => {
+    const accept = accepts(makeReq({ "accept-encoding": ", , br" }));
+    assert.deepStrictEqual(accept.encodings(), ["br", "identity"]);
+    assert.strictEqual(accept.encodings("identity", "br"), "br");
+  });
+
+  it("should match language tags at complete subtag boundaries", () => {
+    const accept = accepts(makeReq({ "accept-language": "zh-Hant, en;q=.5" }));
+    assert.strictEqual(accept.languages("en", "zh-hant-TW"), "zh-hant-TW");
+    assert.strictEqual(accept.languages("zh-Hans-TW", "zh-Hantx"), false);
+    const regional = accepts(makeReq({ "accept-language": "zh-Hant-TW" }));
+    assert.strictEqual(regional.languages("zh", "zh-Hant"), "zh-Hant");
+  });
+
+  it("should apply the most specific language range to a regional tag", () => {
+    const accept = accepts(makeReq({ "accept-language": "zh, zh-Hant;q=0, zh-Hant-HK;q=.5" }));
+    assert.strictEqual(accept.languages("zh-Hant-TW"), false);
+    assert.strictEqual(accept.languages("zh-Hant-HK"), "zh-Hant-HK");
+    assert.strictEqual(accept.languages("zh-Hans-TW"), "zh-Hans-TW");
   });
 
   it("should negotiate languages", () => {

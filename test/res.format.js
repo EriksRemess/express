@@ -94,6 +94,55 @@ app5.use((req, res, next) => {
 });
 describe("res", () => {
   describe(".format(obj)", () => {
+    for (const key of ["json", "default"]) {
+      it(`should forward a rejected ${key} formatter to error middleware`, async () => {
+        const app = express();
+        app.get("/", (req, res) => {
+          res.format({
+            async [key]() {
+              throw new Error("format failed");
+            },
+          });
+        });
+        app.use((err, req, res, next) => res.status(500).json({ error: err.message }));
+
+        await request(app).get("/").set("Accept", "application/json")
+          .timeout({ response: 2000 })
+          .expect(500, { error: "format failed" });
+      });
+    }
+
+    it("should send asynchronous formatter errors to the current route's error handler", async () => {
+      const app = express();
+      app.get("/",
+        (req, res) => res.format({ async text() { throw new Error("failed"); } }),
+        (err, req, res, next) => res.status(422).send(err.message),
+      );
+      app.use((err, req, res, next) => res.sendStatus(500));
+
+      await request(app).get("/").set("Accept", "text/plain")
+        .timeout({ response: 2000 })
+        .expect(422, "failed");
+    });
+
+    it("should continue the current route when a formatter calls next", async () => {
+      const app = express();
+      app.get("/",
+        (req, res) => res.format({ text: (req, res, next) => next() }),
+        (req, res) => res.send("same route"),
+      );
+      app.use((req, res) => res.send("outside"));
+
+      await request(app).get("/").set("Accept", "text/plain").expect(200, "same route");
+    });
+
+    it("should use the negotiated type for an extension with surrounding whitespace", async () => {
+      const app = express();
+      app.get("/", (req, res) => res.format({ " json ": () => res.json({ ok: true }) }));
+      await request(app).get("/").set("Accept", "application/json")
+        .expect("Content-Type", "application/json; charset=utf-8").expect(200, { ok: true });
+    });
+
     describe("with canonicalized mime types", () => {
       test(app1);
     });

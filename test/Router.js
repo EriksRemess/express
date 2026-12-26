@@ -9,6 +9,21 @@ import request from "supertest";
 import methodOverride from "#lib/utils/method-override";
 
 describe("Router", () => {
+  it("should preserve numeric parameters supplied directly to a merging router", async () => {
+    const router = Router({ mergeParams: true });
+    const parent = { 0: "team", 1: "blue" };
+    const req = { method: "GET", url: "/item", params: parent };
+    router.get(/^\/(\w+)$/, (req, res, next) => {
+      req.merged = { ...req.params };
+      next();
+    });
+
+    await new Promise((resolve, reject) => router.handle(req, {}, err => err ? reject(err) : resolve()));
+    assert.deepStrictEqual(req.merged, { 0: "team", 1: "blue", 2: "item" });
+    assert.strictEqual(req.params, parent);
+    assert.deepStrictEqual(parent, { 0: "team", 1: "blue" });
+  });
+
   describe("root mounts in path arrays", () => {
     for (const strict of [false, true]) {
       for (const mount of ["/", ["/"], ["/other", "/"], ["/", "/other"]]) {

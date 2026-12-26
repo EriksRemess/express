@@ -6,6 +6,18 @@ import express from "#express";
 import request from "supertest";
 describe("res", () => {
   describe(".append(field, val)", () => {
+    it("should retain numeric zero and empty values set by Node", async () => {
+      const app = express();
+      app.use((req, res) => {
+        res.setHeader("X-Count", 0);
+        res.setHeader("X-Value", "");
+        res.append("X-Count", "1");
+        res.append("X-Value", "present");
+        res.json([res.get("X-Count"), res.get("X-Value")]);
+      });
+      await request(app).get("/").expect(200, [["0", "1"], ["", "present"]]);
+    });
+
     it("should append multiple headers", async () => {
       const app = express();
       app.use((req, res, next) => {

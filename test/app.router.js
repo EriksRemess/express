@@ -482,6 +482,66 @@ describe("app.router", () => {
         .expect(200, '[["0","10"],["1","profile"],["2","json"]]');
     });
 
+    it("should preserve later captures when an optional parent capture is absent", async () => {
+      const app = express();
+      const router = express.Router({ mergeParams: true });
+
+      app.use(/^\/user(?:\/(\d+))?\/(\w+)/, router);
+      router.get(/^\/(\w+)\.(\w+)$/, (req, res) => res.json(req.params));
+
+      await request(app).get("/user/tj/profile.json")
+        .expect(200, { 1: "tj", 2: "profile", 3: "json" });
+    });
+
+    it("should keep child capture indices stable when the last parent group is optional", async () => {
+      const app = express();
+      const router = express.Router({ mergeParams: true });
+      app.use(/^\/team\/(\w+)(?:\/(\d+))?/, router);
+      router.get(/^\/(\w+)$/, (req, res) => res.json(req.params));
+
+      await request(app).get("/team/tj/books").expect(200, { 0: "tj", 2: "books" });
+      await request(app).get("/team/tj/12/books").expect(200, { 0: "tj", 1: "12", 2: "books" });
+    });
+
+    it("should preserve quoted numeric names when merging parameters", async () => {
+      const app = express();
+      const router = express.Router({ mergeParams: true });
+      app.use('/team/:"5"', router);
+      router.get('/item/:"5"', (req, res) => res.json(req.params));
+      router.get(/^\/book\/(\w+)$/, (req, res) => res.json(req.params));
+
+      await request(app).get("/team/tj/item/blue").expect(200, { 5: "blue" });
+      await request(app).get("/team/tj/book/green").expect(200, { 0: "green", 5: "tj" });
+    });
+
+    it("should carry positional capture indices through an intermediate named mount", async () => {
+      const app = express();
+      const team = express.Router({ mergeParams: true });
+      const items = express.Router({ mergeParams: true });
+      app.use(/^\/team\/(\w+)/, team);
+      team.use('/:"5"', items);
+      items.get(/^\/(\w+)$/, (req, res) => res.json(req.params));
+
+      await request(app).get("/team/tj/books/green").expect(200, { 0: "tj", 1: "green", 5: "books" });
+    });
+
+    it("should run child parameter callbacks only for the merged child captures", async () => {
+      const app = express();
+      const router = express.Router({ mergeParams: true });
+      const seen = [];
+      app.use(/^\/user\/(\w+)/, router);
+      for (const key of ["0", "1", "2"]) {
+        router.param(key, (req, res, next, value) => {
+          seen.push([key, value]);
+          next();
+        });
+      }
+      router.get(/^\/(?:([a-z]+)-)?(\w+)$/, (req, res) => res.json({ seen, params: req.params }));
+
+      await request(app).get("/user/tj/profile")
+        .expect(200, { seen: [["2", "profile"]], params: { 0: "tj", 2: "profile" } });
+    });
+
     it("should merge numeric indices req.params when more in parent", async () => {
       const app = express();
       const router = new express.Router({ mergeParams: true });

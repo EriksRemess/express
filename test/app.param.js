@@ -156,6 +156,45 @@ describe("app", () => {
       await request(app).get("/bob").expect("loki");
     });
 
+    it("should skip POST parameters when HEAD falls back to GET", async () => {
+      const app = express();
+      app.param("id", (req, res, next) => res.sendStatus(400));
+      app.post("/items/:id", (req, res) => res.end());
+      app.get("/items/new", (req, res) => res.set("X-Handler", "get").end());
+
+      await request(app).head("/items/new").expect(200).expect("X-Handler", "get");
+    });
+
+    it("should reuse a transformed wildcard across matching routes", async () => {
+      const app = express();
+      let calls = 0;
+      app.param("parts", (req, res, next, parts) => {
+        calls++;
+        parts.reverse();
+        next();
+      });
+      app.get("/files/*parts", (req, res, next) => next("route"));
+      app.get("/files/*parts", (req, res) => res.json({ calls, parts: req.params.parts }));
+
+      await request(app).get("/files/a/b").expect(200, { calls: 1, parts: ["b", "a"] });
+    });
+
+    it("should distinguish wildcard segments after a URL rewrite", async () => {
+      const app = express();
+      const calls = [];
+      app.param("parts", (req, res, next, parts) => {
+        calls.push(parts);
+        next();
+      });
+      app.get("/*parts", (req, res, next) => {
+        req.url = "/a%2Fb";
+        next();
+      });
+      app.get("/*parts", (req, res) => res.json(calls));
+
+      await request(app).get("/a/b").expect(200, [["a", "b"], ["a/b"]]);
+    });
+
     it("should not invoke without route handler", async () => {
       const app = express();
 
